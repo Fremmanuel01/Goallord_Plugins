@@ -740,6 +740,8 @@ class Pastoral_Diary_Widget extends \Elementor\Widget_Base {
 <script>
 <?php if ( $print_shared ) : ?>
 var pdAjax = <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) ); ?>;
+// Per-widget scroll-lock: prevents IntersectionObserver fighting programmatic scrolls
+var pdScrolling = {};
 
 // ── Dark mode ────────────────────────────────────────────────────────────────
 function pdToggleTheme(uid) {
@@ -772,7 +774,11 @@ function pdJumpToDate(uid, dateVal) {
     });
     target = closest;
   }
-  if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (target) {
+    pdScrolling[uid] = true;
+    pdScrollToSection(target);
+    setTimeout(function() { pdScrolling[uid] = false; }, 900);
+  }
 }
 
 function pdGoToToday(uid) {
@@ -780,11 +786,27 @@ function pdGoToToday(uid) {
   var id = uid + '_' + t.getFullYear() + '-' + (t.getMonth() + 1);
   var target = document.getElementById(id);
   if (target) {
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    pdScrolling[uid] = true;
+    pdScrollToSection(target);
+    setTimeout(function() { pdScrolling[uid] = false; }, 900);
   } else {
     var pad = function(n) { return (n < 10 ? '0' : '') + n; };
     pdJumpToDate(uid, t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-01');
   }
+}
+
+// Scroll to a section accounting for any sticky header offset
+function pdScrollToSection(el) {
+  var top = el.getBoundingClientRect().top + window.pageYOffset;
+  // Detect sticky headers: any fixed/sticky element above the widget
+  var offset = 0;
+  document.querySelectorAll('header, .site-header, #masthead, .elementor-sticky, [data-elementor-sticky]').forEach(function(h) {
+    var style = window.getComputedStyle(h);
+    if ((style.position === 'fixed' || style.position === 'sticky') && h.offsetHeight) {
+      offset = Math.max(offset, h.offsetHeight);
+    }
+  });
+  window.scrollTo({ top: top - offset - 8, behavior: 'smooth' });
 }
 
 // ── IntersectionObserver: active month in nav ────────────────────────────────
@@ -794,17 +816,45 @@ function pdInitObserver(uid) {
   var nav      = document.querySelector('#' + uid + ' .pd-month-nav');
   if (!sections.length || !nav) return;
   var observer = new IntersectionObserver(function(entries) {
+    // Skip while a programmatic scroll is in progress to prevent bounce
+    if (pdScrolling[uid]) return;
     entries.forEach(function(entry) {
       if (!entry.isIntersecting) return;
       var id = entry.target.id;
       nav.querySelectorAll('a').forEach(function(a) {
         var active = a.dataset.month === id;
         a.classList.toggle('pd-nav-active', active);
-        if (active) a.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+        if (active) {
+          // Only scroll the nav bar horizontally — never touch page scroll
+          var navCenter = nav.offsetWidth / 2;
+          var linkCenter = a.offsetLeft + a.offsetWidth / 2;
+          nav.scrollTo({ left: linkCenter - navCenter, behavior: 'smooth' });
+        }
       });
     });
   }, { threshold: 0.15, rootMargin: '0px 0px -60% 0px' });
   sections.forEach(function(s) { observer.observe(s); });
+}
+
+// ── Month nav link clicks: prevent anchor jump, use smooth scroll instead ────
+function pdBindNavLinks(uid) {
+  var nav = document.querySelector('#' + uid + ' .pd-month-nav');
+  if (!nav) return;
+  nav.addEventListener('click', function(e) {
+    var a = e.target.closest('a[data-month]');
+    if (!a) return;
+    e.preventDefault();
+    var target = document.getElementById(a.dataset.month);
+    if (!target) return;
+    pdScrolling[uid] = true;
+    // Mark active immediately so observer doesn't need to
+    nav.querySelectorAll('a').forEach(function(l) { l.classList.toggle('pd-nav-active', l === a); });
+    var navCenter  = nav.offsetWidth / 2;
+    var linkCenter = a.offsetLeft + a.offsetWidth / 2;
+    nav.scrollTo({ left: linkCenter - navCenter, behavior: 'smooth' });
+    pdScrollToSection(target);
+    setTimeout(function() { pdScrolling[uid] = false; }, 900);
+  });
 }
 
 // ── Bind date picker ─────────────────────────────────────────────────────────
@@ -1019,16 +1069,16 @@ function pdBindAdminEvents(uid) {
       if (l) l.textContent = 'Light';
     }
   } catch(e) {}
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function() {
-      pdInitObserver(uid);
-      pdBindDatePicker(uid);
-      <?php if ( $is_admin ) : ?>pdBindAdminEvents(uid);<?php endif; ?>
-    });
-  } else {
+  function pdInit() {
     pdInitObserver(uid);
+    pdBindNavLinks(uid);
     pdBindDatePicker(uid);
     <?php if ( $is_admin ) : ?>pdBindAdminEvents(uid);<?php endif; ?>
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', pdInit);
+  } else {
+    pdInit();
   }
 })();
 </script>
