@@ -900,16 +900,20 @@ function pdMarkNextEvent(uid) {
 
   next.classList.add('pd-event--next');
 
-  // Premium arrow — hidden on mobile via CSS
-  var arrow = document.createElement('div');
-  arrow.className = 'pd-next-arrow';
-  arrow.setAttribute('aria-hidden', 'true');
-  arrow.innerHTML =
-    '<span class="pd-next-label">Next</span>'
-    + '<svg class="pd-next-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" '
-    + 'stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">'
-    + '<polyline points="9 18 15 12 9 6"></polyline></svg>';
-  next.insertBefore(arrow, next.firstChild);
+  // Inject arrow into the date column so it lives inside the event's
+  // own layout — never clipped by parent overflow:hidden containers
+  var dateCol = next.querySelector('.pd-event-date');
+  if (dateCol) {
+    var arrow = document.createElement('div');
+    arrow.className = 'pd-next-arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.innerHTML =
+      '<svg class="pd-next-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" '
+      + 'stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">'
+      + '<polyline points="9 18 15 12 9 6"></polyline></svg>'
+      + '<span class="pd-next-label">Next</span>';
+    dateCol.insertBefore(arrow, dateCol.firstChild);
+  }
 
   // Re-evaluate at next local midnight (date may roll over)
   var tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
@@ -1299,36 +1303,29 @@ function pdBindAdminEvents(uid) {
 .pd-edit-status.show{display:inline;}
 
 /* ── Next-event indicator ───────────────────────────────────────────────── */
-/* Pulse the bullet */
+/* Pulse the bullet point on desktop */
 .pd-event--next::before{
   background:var(--pd-accent)!important;border-color:var(--pd-accent)!important;
   animation:pdBulletGlow 2s ease-in-out infinite;
 }
-@keyframes pdBulletGlow{
-  0%,100%{opacity:1;}50%{opacity:.4;}
-}
-/* Arrow element — sits to the left of the event, desktop only */
+@keyframes pdBulletGlow{0%,100%{opacity:1;}50%{opacity:.35;}}
+
+/* Arrow lives INSIDE .pd-event-date so it is never clipped by overflow:hidden */
 .pd-next-arrow{
-  position:absolute;left:-68px;top:50%;transform:translateY(-50%);
-  display:flex;flex-direction:column;align-items:center;gap:3px;
-  pointer-events:none;user-select:none;
-}
-.pd-next-label{
-  font-family:var(--pd-font-body);font-size:7px;letter-spacing:.18em;
-  text-transform:uppercase;font-weight:600;color:var(--pd-accent);white-space:nowrap;
+  display:flex;align-items:center;gap:4px;
+  margin-bottom:5px;pointer-events:none;user-select:none;
 }
 .pd-next-icon{
-  color:var(--pd-accent);stroke:var(--pd-accent);
+  flex-shrink:0;color:var(--pd-accent);stroke:var(--pd-accent);
   animation:pdArrowBounce 1.8s ease-in-out infinite;
 }
 @keyframes pdArrowBounce{
   0%,100%{transform:translateX(0);}
   50%{transform:translateX(5px);}
 }
-/* Mobile: no room for side arrow — show a top accent line on the card instead */
-@media(max-width:680px){
-  .pd-next-arrow{display:none;}
-  .pd-event--next{border-top:2px solid var(--pd-accent);padding-top:8px;margin-top:4px;}
+.pd-next-label{
+  font-family:var(--pd-font-body);font-size:8px;letter-spacing:.14em;
+  text-transform:uppercase;font-weight:600;color:var(--pd-accent);white-space:nowrap;
 }
 
 /* Print */
