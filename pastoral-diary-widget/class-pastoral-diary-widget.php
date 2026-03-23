@@ -780,16 +780,35 @@ function pdJumpToDate(uid, dateVal) {
 }
 
 function pdGoToToday(uid) {
-  var t = new Date();
-  var id = uid + '_' + t.getFullYear() + '-' + (t.getMonth() + 1);
-  var target = document.getElementById(id);
+  var t      = new Date();
+  var year   = t.getFullYear();
+  var month  = t.getMonth() + 1; // 1-based
+
+  // Try exact current month first
+  var target = document.getElementById(uid + '_' + year + '-' + month);
+
+  if (!target) {
+    // Walk all sections: prefer the closest FUTURE month; fall back to closest past
+    var sections  = document.querySelectorAll('#' + uid + ' .pd-month');
+    var todayMs   = new Date(year, month - 1, 1).getTime();
+    var future = null, futureDiff = Infinity;
+    var past   = null, pastDiff   = Infinity;
+
+    sections.forEach(function(s) {
+      var parts = s.id.replace(uid + '_', '').split('-');
+      var sMs   = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, 1).getTime();
+      var diff  = sMs - todayMs;
+      if (diff >= 0 && diff < futureDiff) { futureDiff = diff; future = s; }
+      if (diff <  0 && -diff < pastDiff)  { pastDiff  = -diff; past   = s; }
+    });
+
+    target = future || past; // always prefer future
+  }
+
   if (target) {
     pdScrolling[uid] = true;
     pdScrollToSection(target);
     setTimeout(function() { pdScrolling[uid] = false; }, 900);
-  } else {
-    var pad = function(n) { return (n < 10 ? '0' : '') + n; };
-    pdJumpToDate(uid, t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-01');
   }
 }
 
@@ -859,11 +878,22 @@ function pdBindNavLinks(uid) {
 function pdBindDatePicker(uid) {
   var picker = document.getElementById(uid + '_picker');
   if (!picker) return;
-  picker.addEventListener('change', function() {
-    if (this.value) {
-      pdJumpToDate(uid, this.value);
-      setTimeout(function() { picker.value = ''; }, 600);
-    }
+
+  function pdHandlePick() {
+    var val = picker.value;
+    if (!val) return;
+    picker.blur(); // dismiss native keyboard / picker overlay on mobile
+    // Delay scroll until the picker overlay has fully closed (critical on iOS/Android)
+    setTimeout(function() {
+      pdJumpToDate(uid, val);
+      setTimeout(function() { picker.value = ''; }, 400);
+    }, 120);
+  }
+
+  picker.addEventListener('change', pdHandlePick);
+  // 'input' fires on some Android browsers that skip 'change'
+  picker.addEventListener('input', function() {
+    if (picker.value) pdHandlePick();
   });
 }
 
