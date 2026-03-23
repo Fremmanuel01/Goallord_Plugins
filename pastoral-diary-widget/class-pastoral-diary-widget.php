@@ -466,7 +466,7 @@ class Pastoral_Diary_Widget extends \Elementor\Widget_Base {
                 $hl_class    = $ev['highlight'] ? ' pd-event--hl' : '';
                 $ed_class    = $is_override    ? ' pd-event--edited' : '';
 
-                echo '<div class="pd-event' . $hl_class . $ed_class . '" data-key="' . esc_attr( $event_key ) . '">';
+                echo '<div class="pd-event' . $hl_class . $ed_class . '" data-key="' . esc_attr( $event_key ) . '" data-date="' . esc_attr( $ev['date'] ) . '">';
                 echo '<div class="pd-event-date">' . esc_html( $this->fmt_date( $ev ) ) . '</div>';
                 echo '<div class="pd-event-body">';
                 echo '<div class="pd-event-title">' . esc_html( $ev['title'] ) . '</div>';
@@ -874,6 +874,48 @@ function pdBindNavLinks(uid) {
   });
 }
 
+// ── Next-event indicator ─────────────────────────────────────────────────────
+function pdMarkNextEvent(uid) {
+  var w = document.getElementById(uid);
+  if (!w) return;
+
+  // Remove any existing marker
+  var prev = w.querySelector('.pd-next-arrow');
+  if (prev) prev.remove();
+  w.querySelectorAll('.pd-event--next').forEach(function(el) { el.classList.remove('pd-event--next'); });
+
+  // Build today string YYYY-MM-DD in local time
+  var now   = new Date();
+  var today = now.getFullYear() + '-'
+    + String(now.getMonth() + 1).padStart(2, '0') + '-'
+    + String(now.getDate()).padStart(2, '0');
+
+  // First event in DOM order whose date >= today (DOM is chronological)
+  var all  = w.querySelectorAll('.pd-event[data-date]');
+  var next = null;
+  for (var i = 0; i < all.length; i++) {
+    if (all[i].dataset.date >= today) { next = all[i]; break; }
+  }
+  if (!next) return;
+
+  next.classList.add('pd-event--next');
+
+  // Premium arrow — hidden on mobile via CSS
+  var arrow = document.createElement('div');
+  arrow.className = 'pd-next-arrow';
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.innerHTML =
+    '<span class="pd-next-label">Next</span>'
+    + '<svg class="pd-next-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" '
+    + 'stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">'
+    + '<polyline points="9 18 15 12 9 6"></polyline></svg>';
+  next.insertBefore(arrow, next.firstChild);
+
+  // Re-evaluate at next local midnight (date may roll over)
+  var tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  setTimeout(function() { pdMarkNextEvent(uid); }, tomorrow.getTime() - now.getTime());
+}
+
 // ── Bind date picker ─────────────────────────────────────────────────────────
 function pdBindDatePicker(uid) {
   var picker = document.getElementById(uid + '_picker');
@@ -1098,6 +1140,7 @@ function pdBindAdminEvents(uid) {
     }
   } catch(e) {}
   function pdInit() {
+    pdMarkNextEvent(uid);
     pdInitObserver(uid);
     pdBindNavLinks(uid);
     pdBindDatePicker(uid);
@@ -1254,6 +1297,39 @@ function pdBindAdminEvents(uid) {
 .pd-edit-cancel:hover{border-color:var(--pd-muted);color:var(--pd-text);}
 .pd-edit-status{font-size:11px;color:#b83c3c;display:none;}
 .pd-edit-status.show{display:inline;}
+
+/* ── Next-event indicator ───────────────────────────────────────────────── */
+/* Pulse the bullet */
+.pd-event--next::before{
+  background:var(--pd-accent)!important;border-color:var(--pd-accent)!important;
+  animation:pdBulletGlow 2s ease-in-out infinite;
+}
+@keyframes pdBulletGlow{
+  0%,100%{opacity:1;}50%{opacity:.4;}
+}
+/* Arrow element — sits to the left of the event, desktop only */
+.pd-next-arrow{
+  position:absolute;left:-68px;top:50%;transform:translateY(-50%);
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  pointer-events:none;user-select:none;
+}
+.pd-next-label{
+  font-family:var(--pd-font-body);font-size:7px;letter-spacing:.18em;
+  text-transform:uppercase;font-weight:600;color:var(--pd-accent);white-space:nowrap;
+}
+.pd-next-icon{
+  color:var(--pd-accent);stroke:var(--pd-accent);
+  animation:pdArrowBounce 1.8s ease-in-out infinite;
+}
+@keyframes pdArrowBounce{
+  0%,100%{transform:translateX(0);}
+  50%{transform:translateX(5px);}
+}
+/* Mobile: no room for side arrow — show a top accent line on the card instead */
+@media(max-width:680px){
+  .pd-next-arrow{display:none;}
+  .pd-event--next{border-top:2px solid var(--pd-accent);padding-top:8px;margin-top:4px;}
+}
 
 /* Print */
 @media print {
