@@ -418,7 +418,7 @@ class Pastoral_Diary_Widget extends \Elementor\Widget_Base {
         }
     }
 
-    private function render_timeline( $groups, $uid, $show_gcal, $is_admin, $post_id, $widget_id, $overrides ) {
+    private function render_timeline( $groups, $uid, $show_gcal, $is_admin, $post_id, $widget_id, $overrides, $next_event_key = '' ) {
         if ( empty( $groups ) ) {
             echo '<div class="pd-empty">No events found. Upload a CSV file in the Elementor panel.</div>';
             return;
@@ -465,8 +465,18 @@ class Pastoral_Diary_Widget extends \Elementor\Widget_Base {
                 $type_label  = isset( $type_labels[ $type_key ] ) ? esc_html( $type_labels[ $type_key ] ) : esc_html( $ev['type'] );
                 $hl_class    = $ev['highlight'] ? ' pd-event--hl' : '';
                 $ed_class    = $is_override    ? ' pd-event--edited' : '';
+                $next_class  = ( $event_key === $next_event_key ) ? ' pd-event--next' : '';
 
-                echo '<div class="pd-event' . $hl_class . $ed_class . '" data-key="' . esc_attr( $event_key ) . '" data-date="' . esc_attr( $ev['date'] ) . '">';
+                // PHP-rendered "Next Event" divider — always visible, no JS dependency
+                if ( $event_key === $next_event_key ) {
+                    echo '<div class="pd-next-divider" aria-hidden="true">';
+                    echo '<svg class="pd-next-divider-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>';
+                    echo '<span class="pd-next-divider-label">Next Event</span>';
+                    echo '<svg class="pd-next-divider-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>';
+                    echo '</div>';
+                }
+
+                echo '<div class="pd-event' . $hl_class . $ed_class . $next_class . '" data-key="' . esc_attr( $event_key ) . '" data-date="' . esc_attr( $ev['date'] ) . '">';
                 echo '<div class="pd-event-date">' . esc_html( $this->fmt_date( $ev ) ) . '</div>';
                 echo '<div class="pd-event-body">';
                 echo '<div class="pd-event-title">' . esc_html( $ev['title'] ) . '</div>';
@@ -647,6 +657,22 @@ class Pastoral_Diary_Widget extends \Elementor\Widget_Base {
         // Group events once — shared between nav and timeline
         $groups = $this->group_events( $events );
 
+        // Compute next event key in PHP (reliable regardless of event dates)
+        $today = date( 'Y-m-d' );
+        $next_event_key = '';
+        $sorted_ne = $events;
+        usort( $sorted_ne, function( $a, $b ) { return strcmp( $a['date'], $b['date'] ); } );
+        foreach ( $sorted_ne as $ev ) {
+            if ( $ev['date'] >= $today ) {
+                $next_event_key = $ev['event_key'] ?? substr( md5( $ev['date'] . '|' . $ev['title'] ), 0, 12 );
+                break;
+            }
+        }
+        // Fallback: if all events are past, mark the most recent one
+        if ( empty( $next_event_key ) && ! empty( $sorted_ne ) ) {
+            $last = end( $sorted_ne );
+            $next_event_key = $last['event_key'] ?? substr( md5( $last['date'] . '|' . $last['title'] ), 0, 12 );
+        }
 
         // Shared CSS — once per page load
         static $css_printed = false;
@@ -714,7 +740,7 @@ class Pastoral_Diary_Widget extends \Elementor\Widget_Base {
 
         // Timeline
         echo '<main class="pd-timeline">';
-        $this->render_timeline( $groups, $uid, $show_gcal, $is_admin, $post_id, $widget_id, $overrides );
+        $this->render_timeline( $groups, $uid, $show_gcal, $is_admin, $post_id, $widget_id, $overrides, $next_event_key );
         echo '</main>';
 
         echo '</div>'; // .pd-widget
@@ -872,52 +898,6 @@ function pdBindNavLinks(uid) {
     pdScrollToSection(target);
     setTimeout(function() { pdScrolling[uid] = false; }, 900);
   });
-}
-
-// ── Next-event indicator ─────────────────────────────────────────────────────
-function pdMarkNextEvent(uid) {
-  var w = document.getElementById(uid);
-  if (!w) return;
-
-  // Remove any existing marker
-  var prev = w.querySelector('.pd-next-arrow');
-  if (prev) prev.remove();
-  w.querySelectorAll('.pd-event--next').forEach(function(el) { el.classList.remove('pd-event--next'); });
-
-  // Build today string YYYY-MM-DD in local time
-  var now   = new Date();
-  var today = now.getFullYear() + '-'
-    + String(now.getMonth() + 1).padStart(2, '0') + '-'
-    + String(now.getDate()).padStart(2, '0');
-
-  // First event in DOM order whose date >= today (DOM is chronological)
-  var all  = w.querySelectorAll('.pd-event[data-date]');
-  var next = null;
-  for (var i = 0; i < all.length; i++) {
-    if (all[i].dataset.date >= today) { next = all[i]; break; }
-  }
-  if (!next) return;
-
-  next.classList.add('pd-event--next');
-
-  // Inject arrow into the date column so it lives inside the event's
-  // own layout — never clipped by parent overflow:hidden containers
-  var dateCol = next.querySelector('.pd-event-date');
-  if (dateCol) {
-    var arrow = document.createElement('div');
-    arrow.className = 'pd-next-arrow';
-    arrow.setAttribute('aria-hidden', 'true');
-    arrow.innerHTML =
-      '<svg class="pd-next-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" '
-      + 'stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">'
-      + '<polyline points="9 18 15 12 9 6"></polyline></svg>'
-      + '<span class="pd-next-label">Next</span>';
-    dateCol.insertBefore(arrow, dateCol.firstChild);
-  }
-
-  // Re-evaluate at next local midnight (date may roll over)
-  var tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  setTimeout(function() { pdMarkNextEvent(uid); }, tomorrow.getTime() - now.getTime());
 }
 
 // ── Bind date picker ─────────────────────────────────────────────────────────
@@ -1144,7 +1124,6 @@ function pdBindAdminEvents(uid) {
     }
   } catch(e) {}
   function pdInit() {
-    pdMarkNextEvent(uid);
     pdInitObserver(uid);
     pdBindNavLinks(uid);
     pdBindDatePicker(uid);
@@ -1302,31 +1281,29 @@ function pdBindAdminEvents(uid) {
 .pd-edit-status{font-size:11px;color:#b83c3c;display:none;}
 .pd-edit-status.show{display:inline;}
 
-/* ── Next-event indicator ───────────────────────────────────────────────── */
-/* Pulse the bullet point on desktop */
+/* ── Next-event indicator (PHP-rendered, always visible) ─────────────────── */
+.pd-next-divider{
+  display:flex;align-items:center;gap:8px;
+  margin:10px 0 6px;pointer-events:none;user-select:none;
+}
+.pd-next-divider::before,.pd-next-divider::after{
+  content:'';flex:1;height:1px;background:var(--pd-accent);opacity:.35;
+}
+.pd-next-divider-label{
+  font-family:var(--pd-font-body);font-size:9px;letter-spacing:.18em;
+  text-transform:uppercase;font-weight:600;color:var(--pd-accent);white-space:nowrap;
+}
+.pd-next-divider-icon{
+  flex-shrink:0;stroke:var(--pd-accent);
+  animation:pdArrowBounce 1.8s ease-in-out infinite;
+}
+@keyframes pdArrowBounce{0%,100%{transform:translateX(0);}50%{transform:translateX(4px);}}
+/* Pulse the timeline bullet of the next event */
 .pd-event--next::before{
   background:var(--pd-accent)!important;border-color:var(--pd-accent)!important;
   animation:pdBulletGlow 2s ease-in-out infinite;
 }
-@keyframes pdBulletGlow{0%,100%{opacity:1;}50%{opacity:.35;}}
-
-/* Arrow lives INSIDE .pd-event-date so it is never clipped by overflow:hidden */
-.pd-next-arrow{
-  display:flex;align-items:center;gap:4px;
-  margin-bottom:5px;pointer-events:none;user-select:none;
-}
-.pd-next-icon{
-  flex-shrink:0;color:var(--pd-accent);stroke:var(--pd-accent);
-  animation:pdArrowBounce 1.8s ease-in-out infinite;
-}
-@keyframes pdArrowBounce{
-  0%,100%{transform:translateX(0);}
-  50%{transform:translateX(5px);}
-}
-.pd-next-label{
-  font-family:var(--pd-font-body);font-size:8px;letter-spacing:.14em;
-  text-transform:uppercase;font-weight:600;color:var(--pd-accent);white-space:nowrap;
-}
+@keyframes pdBulletGlow{0%,100%{opacity:1;}50%{opacity:.3;}}
 
 /* Print */
 @media print {
