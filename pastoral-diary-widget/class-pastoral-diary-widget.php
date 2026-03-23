@@ -344,7 +344,11 @@ class Pastoral_Diary_Widget extends \Elementor\Widget_Base {
             $key = $d->format('Y') . '-' . $d->format('n');
             $groups[ $key ][] = $ev;
         }
-        uksort( $groups, 'strcmp' );
+        uksort( $groups, function( $a, $b ) {
+            list( $ay, $am ) = explode( '-', $a );
+            list( $by, $bm ) = explode( '-', $b );
+            return ( $ay !== $by ) ? intval( $ay ) - intval( $by ) : intval( $am ) - intval( $bm );
+        } );
         return $groups;
     }
 
@@ -643,10 +647,6 @@ class Pastoral_Diary_Widget extends \Elementor\Widget_Base {
         // Group events once — shared between nav and timeline
         $groups = $this->group_events( $events );
 
-        // Compute date bounds for the date picker min/max attributes
-        $all_dates = array_column( $events, 'date' );
-        $min_date  = ! empty( $all_dates ) ? min( $all_dates ) : '';
-        $max_date  = ! empty( $all_dates ) ? max( $all_dates ) : '';
 
         // Shared CSS — once per page load
         static $css_printed = false;
@@ -707,8 +707,6 @@ class Pastoral_Diary_Widget extends \Elementor\Widget_Base {
         echo '</nav>';
         echo '<div class="pd-nav-jump">';
         echo '<input type="date" class="pd-date-input" id="' . esc_attr( $uid ) . '_picker"'
-            . ( $min_date ? ' min="' . esc_attr( $min_date ) . '"' : '' )
-            . ( $max_date ? ' max="' . esc_attr( $max_date ) . '"' : '' )
             . ' title="Jump to date" aria-label="Jump to date">';
         echo '<button class="pd-today-btn" onclick="pdGoToToday(\'' . esc_js( $uid ) . '\')">Today</button>';
         echo '</div>';
