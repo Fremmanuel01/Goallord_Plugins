@@ -904,22 +904,29 @@ function pdBindNavLinks(uid) {
 function pdBindDatePicker(uid) {
   var picker = document.getElementById(uid + '_picker');
   if (!picker) return;
+  var isMobile = ('ontouchstart' in window);
+  var savedY   = 0;
 
-  function pdHandlePick() {
+  // Save scroll position the moment the picker gains focus.
+  // After the picker closes the browser may scroll back to the input;
+  // we restore savedY first so there is only one deliberate scroll.
+  picker.addEventListener('focus', function() { savedY = window.pageYOffset; });
+
+  // Only 'change' — never 'input'.
+  // 'input' fires while the user is still spinning the drum wheel on Android,
+  // which would call blur() and close the picker before they finish selecting.
+  picker.addEventListener('change', function() {
     var val = picker.value;
     if (!val) return;
-    picker.blur(); // dismiss native keyboard / picker overlay on mobile
-    // Delay scroll until the picker overlay has fully closed (critical on iOS/Android)
     setTimeout(function() {
-      pdJumpToDate(uid, val);
-      setTimeout(function() { picker.value = ''; }, 400);
-    }, 120);
-  }
-
-  picker.addEventListener('change', pdHandlePick);
-  // 'input' fires on some Android browsers that skip 'change'
-  picker.addEventListener('input', function() {
-    if (picker.value) pdHandlePick();
+      // Step 1: undo any browser scroll-to-input that happened when picker opened
+      window.scrollTo(0, savedY);
+      // Step 2: after that tiny settle, smoothly jump to the chosen month
+      setTimeout(function() {
+        pdJumpToDate(uid, val);
+        setTimeout(function() { picker.value = ''; }, 500);
+      }, isMobile ? 80 : 10);
+    }, isMobile ? 320 : 0);
   });
 }
 
